@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
 import { FilterBar } from './components/FilterBar';
@@ -10,6 +10,7 @@ import { Toast, ToastMessage } from './components/Toast';
 import { FoodMap } from './components/FoodMap';
 import { INITIAL_RESTAURANTS, INITIAL_REVIEWS } from './data/hanoiRestaurants';
 import { Restaurant, Review, Category, District, PriceLevel } from './types/foody';
+import { ABSA_ASPECTS, ABSA_INTERVAL_MINUTES, analyzeReviews } from './services/absa';
 import { UtensilsCrossed, Compass, Heart, Search, Sparkles, Map, LayoutGrid } from 'lucide-react';
 
 const CATEGORY_LIST: Category[] = [
@@ -42,6 +43,44 @@ export default function App() {
     }
     return INITIAL_REVIEWS;
   });
+  const reviewsRef = useRef(reviews);
+  const absaRunInProgress = useRef(false);
+
+  useEffect(() => {
+    reviewsRef.current = reviews;
+  }, [reviews]);
+
+  // Refresh ABSA predictions for all saved reviews immediately and then every N minutes.
+  useEffect(() => {
+    let cancelled = false;
+    const refreshAbsa = async () => {
+      if (absaRunInProgress.current) return;
+      const snapshot = reviewsRef.current;
+      if (!snapshot.length) return;
+      absaRunInProgress.current = true;
+      try {
+        const analyses = await analyzeReviews(snapshot);
+        if (cancelled) return;
+        setReviews((current) => current.map((review) => {
+          const analysis = analyses[review.id];
+          return analysis
+            ? { ...review, absaAnalysis: analysis }
+            : review;
+        }));
+      } catch (error) {
+        console.error('ABSA refresh failed', error);
+      } finally {
+        absaRunInProgress.current = false;
+      }
+    };
+
+    void refreshAbsa();
+    const intervalId = window.setInterval(refreshAbsa, ABSA_INTERVAL_MINUTES * 60 * 1000);
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+    };
+  }, []);
 
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(() => {
     try {
@@ -180,37 +219,47 @@ export default function App() {
       id: `rev-${Date.now()}`,
       createdAt: new Date().toISOString().split('T')[0],
       helpfulCount: 0,
+      absaAnalysis: {
+        analyzedAt: new Date().toISOString(),
+        byAspect: Object.fromEntries(ABSA_ASPECTS.map((aspect) => [aspect, { pending: true }])),
+      },
     };
 
     // Update reviews list
     const updatedReviews = [newReview, ...reviews];
     setReviews(updatedReviews);
 
+    // Analyze the new review immediately instead of waiting for the next refresh.
+    void analyzeReviews([newReview]).then((analyses) => {
+      const analysis = analyses[newReview.id];
+      if (analysis) {
+        setReviews((current) => current.map((review) =>
+          review.id === newReview.id ? { ...review, absaAnalysis: analysis } : review,
+        ));
+      }
+    }).catch((error) => console.error('ABSA analysis failed for new review', error));
+
     // Recalculate restaurant score
     setRestaurants((prevList) =>
       prevList.map((rest) => {
         if (rest.id === reviewData.restaurantId) {
           const restReviews = updatedReviews.filter((r) => r.restaurantId === rest.id);
-          const totalRating = restReviews.reduce((sum, r) => sum + r.rating, 0);
-          const newAvgRating = parseFloat((totalRating / restReviews.length).toFixed(1));
-
-          // Also update criteria
-          const avgFlavor = parseFloat((restReviews.reduce((sum, r) => sum + r.ratingsBreakdown.flavor, 0) / restReviews.length).toFixed(1));
-          const avgPrice = parseFloat((restReviews.reduce((sum, r) => sum + r.ratingsBreakdown.price, 0) / restReviews.length).toFixed(1));
-          const avgSpace = parseFloat((restReviews.reduce((sum, r) => sum + r.ratingsBreakdown.space, 0) / restReviews.length).toFixed(1));
-          const avgService = parseFloat((restReviews.reduce((sum, r) => sum + r.ratingsBreakdown.service, 0) / restReviews.length).toFixed(1));
-
-          const updatedRest: Restaurant = {
-            ...rest,
-            ratingOverall: newAvgRating,
-            reviewCount: restReviews.length,
-            ratingsBreakdown: {
-              flavor: avgFlavor,
-              price: avgPrice,
-              space: avgSpace,
-              service: avgService,
-            },
-          };
+          const scoredReviews = restReviews.filter(
+            (review) => typeof review.rating === 'number' && review.ratingsBreakdown,
+          );
+          const updatedRest: Restaurant = scoredReviews.length > 0
+            ? {
+                ...rest,
+                ratingOverall: Number((scoredReviews.reduce((sum, review) => sum + review.rating!, 0) / scoredReviews.length).toFixed(1)),
+                reviewCount: restReviews.length,
+                ratingsBreakdown: {
+                  flavor: Number((scoredReviews.reduce((sum, review) => sum + review.ratingsBreakdown!.flavor, 0) / scoredReviews.length).toFixed(1)),
+                  price: Number((scoredReviews.reduce((sum, review) => sum + review.ratingsBreakdown!.price, 0) / scoredReviews.length).toFixed(1)),
+                  space: Number((scoredReviews.reduce((sum, review) => sum + review.ratingsBreakdown!.space, 0) / scoredReviews.length).toFixed(1)),
+                  service: Number((scoredReviews.reduce((sum, review) => sum + review.ratingsBreakdown!.service, 0) / scoredReviews.length).toFixed(1)),
+                },
+              }
+            : { ...rest, reviewCount: restReviews.length };
 
           // If currently viewing modal, update active modal object
           if (selectedRestaurantForModal?.id === rest.id) {
@@ -446,9 +495,6 @@ export default function App() {
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-[#9A3412] truncate">
                         {restaurant.category}
-                      </span>
-                      <span className="text-xs font-bold text-stone-900 tabular-nums">
-                        ★ {restaurant.ratingOverall.toFixed(1)}
                       </span>
                     </div>
                     <h4 className="font-serif text-sm font-bold text-stone-900 truncate mt-0.5">
