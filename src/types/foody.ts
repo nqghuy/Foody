@@ -34,13 +34,17 @@ export interface Review {
   restaurantName?: string;
   authorName: string;
   authorTitle?: string;
-  rating: number; // overall 1 to 10
-  ratingsBreakdown: DetailedRating;
+  rating?: number; // legacy overall score (new reviews are text-only)
+  ratingsBreakdown?: DetailedRating; // legacy aspect scores (new reviews are text-only)
   content: string;
   photos: string[];
   visitDate: string;
   helpfulCount: number;
   createdAt: string;
+  absaAnalysis?: {
+    analyzedAt: string;
+    byAspect: Record<string, unknown>;
+  };
 }
 
 export interface MenuItem {

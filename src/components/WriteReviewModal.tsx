@@ -1,12 +1,12 @@
 import React, { useState } from 'react';
-import { X, Star, Upload, Trash2, Camera, AlertCircle, CheckCircle2 } from 'lucide-react';
-import { Restaurant, Review, DetailedRating } from '../types/foody';
+import { X, Upload, Trash2, Camera, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Restaurant, Review } from '../types/foody';
 
 interface WriteReviewModalProps {
   restaurants: Restaurant[];
   preselectedRestaurant?: Restaurant | null;
   onClose: () => void;
-  onSubmitReview: (reviewData: Omit<Review, 'id' | 'createdAt' | 'helpfulCount'>) => void;
+  onSubmitReview: (reviewData: Omit<Review, 'id' | 'createdAt' | 'helpfulCount'>) => Promise<void>;
 }
 
 export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
@@ -22,18 +22,10 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
   const [authorTitle, setAuthorTitle] = useState('Thực khách sành ăn');
   const [visitDate, setVisitDate] = useState(() => new Date().toISOString().split('T')[0]);
   
-  // Overall rating
-  const [rating, setRating] = useState<number>(9.0);
-
-  // 4 Criteria breakdown
-  const [flavorRating, setFlavorRating] = useState<number>(9.0);
-  const [priceRating, setPriceRating] = useState<number>(8.5);
-  const [spaceRating, setSpaceRating] = useState<number>(8.0);
-  const [serviceRating, setServiceRating] = useState<number>(8.5);
-
   const [content, setContent] = useState('');
   const [photos, setPhotos] = useState<string[]>([]);
   const [errorMsg, setErrorMsg] = useState('');
+  const [submitting, setSubmitting] = useState(false);
 
   // Handle local image file upload
   const handleFileUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -72,8 +64,9 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
     setPhotos((prev) => prev.filter((_, idx) => idx !== indexToRemove));
   };
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submitting) return;
     setErrorMsg('');
 
     if (!selectedRestaurantId) {
@@ -93,32 +86,18 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
 
     const targetRestaurant = restaurants.find((r) => r.id === selectedRestaurantId);
 
-    const detailedRatings: DetailedRating = {
-      flavor: flavorRating,
-      price: priceRating,
-      space: spaceRating,
-      service: serviceRating,
-    };
-
-    onSubmitReview({
+    setSubmitting(true);
+    try { await onSubmitReview({
       restaurantId: selectedRestaurantId,
       restaurantName: targetRestaurant?.name || '',
       authorName: authorName.trim(),
       authorTitle: authorTitle.trim() || undefined,
-      rating,
-      ratingsBreakdown: detailedRatings,
       content: content.trim(),
       photos,
       visitDate: visitDate || new Date().toISOString().split('T')[0],
     });
-  };
-
-  const getRatingDescription = (score: number) => {
-    if (score >= 9.5) return 'Kiệt tác ẩm thực Hà Thành! Không thể bỏ qua.';
-    if (score >= 8.5) return 'Rất ngon & chuẩn vị, rất đáng ghé thưởng thức!';
-    if (score >= 7.0) return 'Khá ổn, phù hợp cho bữa ăn hàng ngày.';
-    if (score >= 5.0) return 'Tạm được, còn nhiều điểm cần cải thiện.';
-    return 'Chưa đạt kỳ vọng, cần nâng cấp chất lượng.';
+    } catch (error) { setErrorMsg(error instanceof Error ? error.message : 'Không lưu được review.'); }
+    finally { setSubmitting(false); }
   };
 
   return (
@@ -215,101 +194,6 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
             </div>
           </div>
 
-          {/* Rating Section */}
-          <div className="bg-white p-4 sm:p-5 rounded-xl border border-stone-200 space-y-4">
-            {/* Overall Score */}
-            <div>
-              <div className="flex items-center justify-between mb-1.5">
-                <label className="text-xs font-bold uppercase tracking-wider text-stone-800">
-                  Điểm Đánh Giá Tổng Thể: <span className="text-lg text-[#9A3412] font-serif">{rating.toFixed(1)} / 10</span>
-                </label>
-                <span className="text-xs text-stone-500 italic">
-                  {getRatingDescription(rating)}
-                </span>
-              </div>
-              <input
-                type="range"
-                min="1.0"
-                max="10.0"
-                step="0.5"
-                value={rating}
-                onChange={(e) => setRating(parseFloat(e.target.value))}
-                className="w-full h-2 bg-stone-200 rounded-lg appearance-none cursor-pointer accent-[#9A3412]"
-              />
-            </div>
-
-            {/* Criteria Breakdown Grid */}
-            <div className="pt-3 border-t border-stone-100 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
-              {/* Flavor */}
-              <div>
-                <div className="flex justify-between font-medium text-stone-700 mb-1">
-                  <span>Hương vị món ăn:</span>
-                  <span className="font-bold text-[#9A3412]">{flavorRating.toFixed(1)}</span>
-                </div>
-                <input
-                  type="range"
-                  min="1"
-                  max="10"
-                  step="0.5"
-                  value={flavorRating}
-                  onChange={(e) => setFlavorRating(parseFloat(e.target.value))}
-                  className="w-full h-1.5 bg-stone-200 rounded-lg appearance-none cursor-pointer accent-[#9A3412]"
-                />
-              </div>
-
-              {/* Price */}
-              <div>
-                <div className="flex justify-between font-medium text-stone-700 mb-1">
-                  <span>Giá cả & độ hài lòng:</span>
-                  <span className="font-bold text-[#9A3412]">{priceRating.toFixed(1)}</span>
-                </div>
-                <input
-                  type="range"
-                  min="1"
-                  max="10"
-                  step="0.5"
-                  value={priceRating}
-                  onChange={(e) => setPriceRating(parseFloat(e.target.value))}
-                  className="w-full h-1.5 bg-stone-200 rounded-lg appearance-none cursor-pointer accent-[#9A3412]"
-                />
-              </div>
-
-              {/* Space */}
-              <div>
-                <div className="flex justify-between font-medium text-stone-700 mb-1">
-                  <span>Không gian & vệ sinh:</span>
-                  <span className="font-bold text-[#9A3412]">{spaceRating.toFixed(1)}</span>
-                </div>
-                <input
-                  type="range"
-                  min="1"
-                  max="10"
-                  step="0.5"
-                  value={spaceRating}
-                  onChange={(e) => setSpaceRating(parseFloat(e.target.value))}
-                  className="w-full h-1.5 bg-stone-200 rounded-lg appearance-none cursor-pointer accent-[#9A3412]"
-                />
-              </div>
-
-              {/* Service */}
-              <div>
-                <div className="flex justify-between font-medium text-stone-700 mb-1">
-                  <span>Tốc độ phục vụ:</span>
-                  <span className="font-bold text-[#9A3412]">{serviceRating.toFixed(1)}</span>
-                </div>
-                <input
-                  type="range"
-                  min="1"
-                  max="10"
-                  step="0.5"
-                  value={serviceRating}
-                  onChange={(e) => setServiceRating(parseFloat(e.target.value))}
-                  className="w-full h-1.5 bg-stone-200 rounded-lg appearance-none cursor-pointer accent-[#9A3412]"
-                />
-              </div>
-            </div>
-          </div>
-
           {/* Review Content */}
           <div className="space-y-1.5">
             <div className="flex items-center justify-between">
@@ -394,7 +278,7 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
               Hủy bỏ
             </button>
             <button
-              type="submit"
+              type="submit" disabled={submitting}
               className="px-6 py-2.5 rounded-lg text-xs font-semibold text-white bg-[#9A3412] hover:bg-[#78280E] transition-all shadow-sm cursor-pointer"
             >
               Đăng Bài Review

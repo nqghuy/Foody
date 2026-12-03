@@ -22,3 +22,13 @@ CREATE TABLE IF NOT EXISTS bookmarks (
   created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
   PRIMARY KEY (visitor_id, restaurant_id)
 );
+
+-- Upgrade the existing dev database for demo's text-only reviews.
+ALTER TABLE reviews ALTER COLUMN rating DROP NOT NULL;
+ALTER TABLE reviews ALTER COLUMN ratings_breakdown DROP NOT NULL;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS absa_analysis JSONB;
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS absa_attempted_at TIMESTAMPTZ;
+CREATE TABLE IF NOT EXISTS restaurants (
+  id TEXT PRIMARY KEY,
+  data JSONB NOT NULL
+);

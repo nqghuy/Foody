@@ -8,7 +8,7 @@ import { WriteReviewModal } from './components/WriteReviewModal';
 import { BookmarksDrawer } from './components/BookmarksDrawer';
 import { Toast, ToastMessage } from './components/Toast';
 import { FoodMap } from './components/FoodMap';
-import { INITIAL_RESTAURANTS, INITIAL_REVIEWS } from './data/hanoiRestaurants';
+import { INITIAL_RESTAURANTS } from './data/hanoiRestaurants';
 import { Restaurant, Review, Category, District, PriceLevel } from './types/foody';
 import { loadCommunity, saveBookmark, saveReview, voteHelpful } from './lib/communityApi';
 import { UtensilsCrossed, Compass, Heart, Search, Sparkles, Map, LayoutGrid } from 'lucide-react';
@@ -26,11 +26,9 @@ const CATEGORY_LIST: Category[] = [
 ];
 
 export default function App() {
-  // 1. Data State & Persistence
   const [restaurants, setRestaurants] = useState<Restaurant[]>(INITIAL_RESTAURANTS);
-  const [reviews, setReviews] = useState<Review[]>(INITIAL_REVIEWS);
-  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>(['pho-thin-lo-duc', 'cafe-giang-yen-the']);
-
+  const [reviews, setReviews] = useState<Review[]>([]);
+  const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
   // 2. Filter & Search State
   const [activeTab, setActiveTab] = useState<'catalog' | 'map'>('catalog');
   const [searchQuery, setSearchQuery] = useState('');
@@ -47,18 +45,31 @@ export default function App() {
   const [isBookmarksDrawerOpen, setIsBookmarksDrawerOpen] = useState(false);
   const [toast, setToast] = useState<ToastMessage | null>(null);
 
-  // Load community data shared through the backend.
   useEffect(() => {
     let active = true;
-    loadCommunity()
-      .then(({ reviews: savedReviews, bookmarkedIds: savedBookmarks }) => {
-        if (!active) return;
-        setReviews([...savedReviews, ...INITIAL_REVIEWS.filter((initial) => !savedReviews.some((saved) => saved.id === initial.id))]);
-        setBookmarkedIds(savedBookmarks);
-      })
-      .catch((error) => console.error('Could not load shared community data', error));
-    return () => { active = false; };
+    let loading = false;
+    const refresh = async () => {
+      if (loading) return;
+      loading = true;
+      try {
+        const data = await loadCommunity();
+        if (active) {
+          setReviews(data.reviews);
+          setBookmarkedIds(data.bookmarkedIds);
+          setRestaurants(data.restaurants);
+        }
+      } catch (error) {
+        if (active) setToast({ id: Date.now().toString(), type: 'info', message: 'Không tải được dữ liệu. Vui lòng thử lại sau.' });
+      } finally { loading = false; }
+    };
+    void refresh();
+    const timer = window.setInterval(refresh, 15000);
+    return () => { active = false; window.clearInterval(timer); };
   }, []);
+
+  useEffect(() => {
+    setSelectedRestaurantForModal(current => current ? restaurants.find(r => r.id === current.id) || current : null);
+  }, [restaurants]);
 
   // Filter & Search Logic
   const filteredRestaurants = useMemo(() => {
@@ -123,13 +134,8 @@ export default function App() {
     const isBookmarked = bookmarkedIds.includes(restaurantId);
     const target = restaurants.find((r) => r.id === restaurantId);
 
-    try {
-      await saveBookmark(restaurantId, !isBookmarked);
-    } catch (error) {
-      setToast({ id: Date.now().toString(), type: 'info', message: 'Không lưu được yêu thích. Kiểm tra kết nối backend.' });
-      console.error('Could not save bookmark', error);
-      return;
-    }
+    try { await saveBookmark(restaurantId, !isBookmarked); }
+    catch { setToast({ id: Date.now().toString(), type: 'info', message: 'Không lưu được yêu thích.' }); return; }
     if (isBookmarked) {
       setBookmarkedIds((prev) => prev.filter((id) => id !== restaurantId));
       setToast({
@@ -155,79 +161,20 @@ export default function App() {
 
   // Submit Review Handler
   const handleAddReview = async (reviewData: Omit<Review, 'id' | 'createdAt' | 'helpfulCount'>) => {
-    let newReview: Review;
-    try {
-      newReview = await saveReview(reviewData);
-    } catch (error) {
-      setToast({ id: Date.now().toString(), type: 'info', message: `Không đăng được review. ${error instanceof Error ? error.message : 'Lỗi không xác định.'}` });
-      console.error('Could not save review', error);
-      return;
-    }
-
-    // Update reviews list
-    const updatedReviews = [newReview, ...reviews];
-    setReviews(updatedReviews);
-
-    // Recalculate restaurant score
-    setRestaurants((prevList) =>
-      prevList.map((rest) => {
-        if (rest.id === reviewData.restaurantId) {
-          const restReviews = updatedReviews.filter((r) => r.restaurantId === rest.id);
-          const totalRating = restReviews.reduce((sum, r) => sum + r.rating, 0);
-          const newAvgRating = parseFloat((totalRating / restReviews.length).toFixed(1));
-
-          // Also update criteria
-          const avgFlavor = parseFloat((restReviews.reduce((sum, r) => sum + r.ratingsBreakdown.flavor, 0) / restReviews.length).toFixed(1));
-          const avgPrice = parseFloat((restReviews.reduce((sum, r) => sum + r.ratingsBreakdown.price, 0) / restReviews.length).toFixed(1));
-          const avgSpace = parseFloat((restReviews.reduce((sum, r) => sum + r.ratingsBreakdown.space, 0) / restReviews.length).toFixed(1));
-          const avgService = parseFloat((restReviews.reduce((sum, r) => sum + r.ratingsBreakdown.service, 0) / restReviews.length).toFixed(1));
-
-          const updatedRest: Restaurant = {
-            ...rest,
-            ratingOverall: newAvgRating,
-            reviewCount: restReviews.length,
-            ratingsBreakdown: {
-              flavor: avgFlavor,
-              price: avgPrice,
-              space: avgSpace,
-              service: avgService,
-            },
-          };
-
-          // If currently viewing modal, update active modal object
-          if (selectedRestaurantForModal?.id === rest.id) {
-            setSelectedRestaurantForModal(updatedRest);
-          }
-
-          return updatedRest;
-        }
-        return rest;
-      })
-    );
-
+    const review = await saveReview(reviewData);
+    setReviews(current => [review, ...current.filter(r => r.id !== review.id)]);
+    setRestaurants(current => current.map(r => r.id === review.restaurantId ? { ...r, reviewCount: r.reviewCount + 1 } : r));
     setIsWriteReviewOpen(false);
-    setToast({
-      id: Date.now().toString(),
-      type: 'success',
-      message: 'Đăng bài review thành công! Cảm ơn cảm nhận quý báu của bạn.',
-    });
+    setToast({ id: Date.now().toString(), type: 'success', message: 'Đã lưu review. AI đang phân tích cảm nhận của bạn.' });
   };
 
-  // Helpful Vote Handler
   const handleHelpfulVote = async (reviewId: string) => {
     try {
       const { helpfulCount } = await voteHelpful(reviewId);
-      setReviews((prev) => prev.map((r) => r.id === reviewId ? { ...r, helpfulCount } : r));
-    } catch (error) {
+      setReviews(current => current.map(r => r.id === reviewId ? { ...r, helpfulCount } : r));
+    } catch {
       setToast({ id: Date.now().toString(), type: 'info', message: 'Không ghi nhận được lượt hữu ích.' });
-      console.error('Could not save helpful vote', error);
-      return;
     }
-    setToast({
-      id: Date.now().toString(),
-      type: 'info',
-      message: 'Cảm ơn bạn đã ghi nhận bài viết hữu ích!',
-    });
   };
 
   // Bookmarked restaurant objects
@@ -428,9 +375,6 @@ export default function App() {
                     <div className="flex items-center justify-between">
                       <span className="text-[11px] font-semibold text-[#9A3412] truncate">
                         {restaurant.category}
-                      </span>
-                      <span className="text-xs font-bold text-stone-900 tabular-nums">
-                        ★ {restaurant.ratingOverall.toFixed(1)}
                       </span>
                     </div>
                     <h4 className="font-serif text-sm font-bold text-stone-900 truncate mt-0.5">

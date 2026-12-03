@@ -1,4 +1,4 @@
-import { Review } from '../types/foody';
+import { Review, Restaurant } from '../types/foody';
 
 const VISITOR_ID_KEY = 'hanoi_viki_visitor_id_v1';
 
@@ -37,7 +37,7 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
 }
 
 export async function loadCommunity() {
-  return request<{ reviews: Review[]; bookmarkedIds: string[] }>(
+  return request<{ restaurants: Restaurant[]; reviews: Review[]; bookmarkedIds: string[] }>(
     `/api/community?visitorId=${encodeURIComponent(visitorId())}`,
   );
 }

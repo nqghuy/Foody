@@ -387,29 +387,101 @@ export const RestaurantModal: React.FC<RestaurantModalProps> = ({
                         </div>
                       </div>
 
-                      {/* Rating Score */}
-                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#9A3412]/10 border border-[#9A3412]/20 text-[#9A3412] font-bold text-xs shrink-0">
-                        <Star className="w-3.5 h-3.5 fill-current text-[#9A3412]" />
-                        <span className="tabular-nums text-sm font-sans">{rev.rating.toFixed(1)}</span>
-                        <span className="text-stone-400 font-normal">/ 10</span>
-                      </div>
+                      {typeof rev.rating === 'number' && (
+                        <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#9A3412]/10 border border-[#9A3412]/20 text-[#9A3412] font-bold text-xs shrink-0">
+                          <Star className="w-3.5 h-3.5 fill-current text-[#9A3412]" />
+                          <span className="tabular-nums text-sm font-sans">{rev.rating.toFixed(1)}</span>
+                          <span className="text-stone-400 font-normal">/ 10</span>
+                        </div>
+                      )}
                     </div>
 
                     {/* Criteria mini tags */}
-                    <div className="flex flex-wrap items-center gap-3 text-[11px] text-stone-500 bg-stone-50 p-2 rounded-md font-sans">
-                      <span>Vị giác: <strong className="text-stone-800">{rev.ratingsBreakdown.flavor}/10</strong></span>
-                      <span aria-hidden="true">·</span>
-                      <span>Giá cả: <strong className="text-stone-800">{rev.ratingsBreakdown.price}/10</strong></span>
-                      <span aria-hidden="true">·</span>
-                      <span>Không gian: <strong className="text-stone-800">{rev.ratingsBreakdown.space}/10</strong></span>
-                      <span aria-hidden="true">·</span>
-                      <span>Phục vụ: <strong className="text-stone-800">{rev.ratingsBreakdown.service}/10</strong></span>
-                    </div>
+                    {rev.ratingsBreakdown && (
+                      <div className="flex flex-wrap items-center gap-3 text-[11px] text-stone-500 bg-stone-50 p-2 rounded-md font-sans">
+                        <span>Vị giác: <strong className="text-stone-800">{rev.ratingsBreakdown.flavor}/10</strong></span>
+                        <span aria-hidden="true">·</span>
+                        <span>Giá cả: <strong className="text-stone-800">{rev.ratingsBreakdown.price}/10</strong></span>
+                        <span aria-hidden="true">·</span>
+                        <span>Không gian: <strong className="text-stone-800">{rev.ratingsBreakdown.space}/10</strong></span>
+                        <span aria-hidden="true">·</span>
+                        <span>Phục vụ: <strong className="text-stone-800">{rev.ratingsBreakdown.service}/10</strong></span>
+                      </div>
+                    )}
 
                     {/* Review Content */}
                     <p className="text-sm text-stone-700 leading-relaxed font-sans whitespace-pre-line">
                       {rev.content}
                     </p>
+
+                    {rev.absaAnalysis && (
+                      <div className="rounded-lg border border-amber-200 bg-amber-50/70 p-3 space-y-2">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-stone-600">
+                          Phân tích cảm xúc theo khía cạnh
+                        </div>
+                        <div className="flex flex-wrap gap-2">
+                          {Object.entries(rev.absaAnalysis.byAspect).map(([aspect, rawResult]) => {
+                            const result = rawResult as Record<string, unknown>;
+                            const error = typeof result?.error === 'string' ? result.error : null;
+                            const sentiment = typeof result?.sentiment === 'string' ? result.sentiment : null;
+                            const normalizedSentiment = sentiment?.toLowerCase().replace(/_/g, ' ') ?? null;
+                            const confidence = typeof result?.confidence === 'number' ? result.confidence : null;
+                            const segmentedText = typeof result?.segmented_text === 'string' ? result.segmented_text : null;
+                            const aspectLabel: Record<string, string> = {
+                              food: 'đồ_ăn',
+                              price: 'giá_cả',
+                              service: 'dịch_vụ',
+                              space: 'không_gian',
+                            };
+                            const tone = normalizedSentiment === 'positive'
+                              ? 'text-emerald-800 bg-emerald-100'
+                              : normalizedSentiment === 'negative'
+                                ? 'text-red-800 bg-red-100'
+                                : normalizedSentiment === 'mixed'
+                                  ? 'text-amber-900 bg-amber-100'
+                                  : 'text-stone-700 bg-stone-100';
+                            const sentimentLabel = normalizedSentiment === 'positive'
+                              ? 'Tích cực'
+                              : normalizedSentiment === 'negative'
+                                ? 'Tiêu cực'
+                                : normalizedSentiment === 'mixed'
+                                  ? 'Hỗn hợp'
+                                  : normalizedSentiment === 'neutral'
+                                    ? 'Trung tính'
+                                    : normalizedSentiment === 'not mentioned'
+                                      ? 'Không được đề cập'
+                                    : sentiment;
+
+                            return (
+                              <div key={aspect} className="min-w-[140px] rounded-md bg-white/80 px-2.5 py-2 text-xs">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="font-semibold text-stone-600">{aspectLabel[aspect.toLowerCase()] ?? aspect}</span>
+                                  {sentiment && (
+                                    <span className={`rounded px-1.5 py-0.5 font-bold capitalize ${tone}`}>
+                                      {sentimentLabel}
+                                    </span>
+                                  )}
+                                </div>
+                                {confidence !== null && (
+                                  <div className="mt-1 text-[11px] text-stone-500">
+                                    Độ tin cậy: {(confidence * 100).toFixed(1)}%
+                                  </div>
+                                )}
+                                {segmentedText && (
+                                  <div className="mt-1 text-[11px] leading-relaxed text-stone-600">
+                                    {segmentedText}
+                                  </div>
+                                )}
+                                {error && <div className="mt-1 text-[11px] text-red-700">Analysis failed: {error}</div>}
+                                {!sentiment && !error && (
+                                  <div className="mt-1 text-[11px] text-stone-500">Đang chờ kết quả từ mô hình…</div>
+                                )}
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
 
                     {/* Review Attached Photos */}
                     {rev.photos && rev.photos.length > 0 && (

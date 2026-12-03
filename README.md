@@ -1,16 +1,33 @@
-# Hà Nội Vị Ký
+# Hà Nội Vị Ký — demo + backend
 
-React/Vite frontend with an Express API and a shared Supabase PostgreSQL database.
+Nhánh `integration/demo-backend` tích hợp giao diện và luồng review dạng chữ của `demo` với Express và PostgreSQL trên Supabase.
 
-## Connect a Supabase project
+## Chạy local
 
-1. In the repository root (`KHDV/.env`), put the database password into `DATABASE_URL`. The file is already provided from `.env.example`; `src/.env` is not read by the backend. Use the **Shared pooler, Session mode** connection string for local development. If the password contains reserved characters, percent-encode them in the URI.
-2. Install dependencies with `npm install`.
-3. Run `npm run db:seed` once. It creates the tables from `server/schema.sql` and adds the sample reviews. You can also run `npm run db:migrate` separately.
-4. Start both the API and frontend with `npm run dev`; open `http://localhost:3000`.
+1. `npm install` (dùng npm và package-lock.json).
+2. Tạo `.env` ở gốc repo từ `env.example`, điền `DATABASE_URL` của Supabase Session pooler. Không commit mật khẩu. Backend đọc `.env` ở gốc repo, không đọc `src/.env`.
+3. `npm run db:seed`: tạo/cập nhật schema và nạp catalog của demo cùng review mẫu. Migration cho phép rating cũ nhận NULL và thêm cột ABSA; giữ các review đã có. Seed cập nhật catalog từ source, không ghi đè review người dùng hay lượt hữu ích.
+4. `npm run dev`: frontend cổng 3000, Express cổng 3001.
+5. `http://localhost:3001/api/health` kiểm tra kết nối DB.
 
-Each developer uses their own local `.env` file with the same Supabase connection string. `.env` is ignored by Git. Do not put the database password in frontend variables such as `VITE_*`.
+## Dữ liệu và AI
 
-The API stores reviews, helpful counts, and bookmarks. Bookmarks are keyed by a browser-generated visitor ID, so they persist for that browser without requiring user accounts. Restaurant catalog data remains in `src/data/hanoiRestaurants.ts` for now.
+- `restaurants`: lưu trọn dữ liệu catalog của demo trong JSONB. API trả số review thực từ DB; điểm biên tập catalog được giữ nguyên vì review mới không chấm điểm.
+- `reviews`: nội dung, ảnh, tác giả, ngày ghé quán; rating và ratings_breakdown tùy chọn để tương thích review cũ. `absa_analysis` lưu kết quả bốn khía cạnh, thời điểm phân tích và lỗi nếu có.
+- `bookmarks`: lưu theo visitor ID của từng trình duyệt. Chưa có tài khoản hoặc đồng bộ bookmark giữa thiết bị.
+- Express gọi endpoint Gradio/Modal của demo. Worker chạy khi khởi động, khi có review mới và kiểm tra hàng chờ mỗi 15 giây. Kết quả thành công được lưu dùng chung; lỗi được thử lại sau `ABSA_INTERVAL_MINUTES` (mặc định 5 phút). Timeout mỗi khía cạnh là 60 giây.
+- Khóa advisory PostgreSQL tránh nhiều server dev cùng gọi AI. Dùng Session pooler (5432); không dùng Transaction pooler cho worker này.
+- Frontend tải lại dữ liệu mỗi 15 giây để nhận kết quả AI. Không gọi mô hình trực tiếp và không lưu reviews/ABSA trong localStorage. Dữ liệu localStorage cũ không tự nhập vào DB.
+- Đặt `ABSA_ENABLED=false` khi chỉ cần dev giao diện/API mà không gọi mô hình. Endpoint phải hoạt động thì mới có dự đoán thật; lỗi AI không làm mất review đã lưu.
 
-The backend is a simple shared development setup. It does not include accounts, moderation, or rate limiting yet; add those before exposing write endpoints publicly.
+## Lệnh
+
+- `npm run db:migrate`: chỉ cập nhật schema.
+- `npm run db:seed`: migrate rồi seed (có thể chạy lại).
+- `npm run lint`, `npm run build`: kiểm tra TypeScript và build giao diện.
+- `node --import tsx --test server/absa.test.ts`: kiểm tra hợp đồng Gradio bằng phản hồi giả lập, không gọi AI thật.
+- `npm run build && npm start`: Express phục vụ API và giao diện đã build.
+
+API hiện phục vụ phát triển/demo: chưa có đăng nhập, kiểm duyệt hoặc giới hạn tần suất ghi. Ảnh base64 tối đa 4 ảnh, khoảng 2 MB/ảnh; nên chuyển sang object storage khi triển khai công khai.
+
+Endpoint Modal test cần được chủ sở hữu bật. Nếu trả 404 `invalid function call`, review vẫn được lưu; worker sẽ thử lại sau khi endpoint hoạt động.
