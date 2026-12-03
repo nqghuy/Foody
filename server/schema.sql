@@ -32,3 +32,11 @@ CREATE TABLE IF NOT EXISTS restaurants (
   id TEXT PRIMARY KEY,
   data JSONB NOT NULL
 );
+
+-- Legacy anonymous reviews remain unowned. Never infer ownership from a display name.
+ALTER TABLE reviews ADD COLUMN IF NOT EXISTS user_id UUID REFERENCES auth.users(id) ON DELETE SET NULL;
+CREATE INDEX IF NOT EXISTS reviews_user_created_idx ON reviews(user_id, created_at DESC, id DESC) WHERE user_id IS NOT NULL;
+-- Data access goes through Express using the database role; browser SDK is Auth-only.
+ALTER TABLE reviews ENABLE ROW LEVEL SECURITY;
+ALTER TABLE bookmarks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE restaurants ENABLE ROW LEVEL SECURITY;

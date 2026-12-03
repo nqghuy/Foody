@@ -4,13 +4,14 @@ import { Restaurant, Review } from '../types/foody';
 
 interface WriteReviewModalProps {
   restaurants: Restaurant[];
+  accountName: string;
   preselectedRestaurant?: Restaurant | null;
   onClose: () => void;
   onSubmitReview: (reviewData: Omit<Review, 'id' | 'createdAt' | 'helpfulCount'>) => Promise<void>;
 }
 
 export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
-  restaurants,
+  restaurants, accountName,
   preselectedRestaurant,
   onClose,
   onSubmitReview,
@@ -18,7 +19,7 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
   const [selectedRestaurantId, setSelectedRestaurantId] = useState<string>(
     preselectedRestaurant?.id || (restaurants[0]?.id ?? '')
   );
-  const [authorName, setAuthorName] = useState('');
+  const authorName = accountName;
   const [authorTitle, setAuthorTitle] = useState('Thực khách sành ăn');
   const [visitDate, setVisitDate] = useState(() => new Date().toISOString().split('T')[0]);
   
@@ -161,7 +162,7 @@ export const WriteReviewModal: React.FC<WriteReviewModalProps> = ({
               <input
                 type="text"
                 value={authorName}
-                onChange={(e) => setAuthorName(e.target.value)}
+                readOnly
                 placeholder="VD: Tuấn Anh, Lan Hương..."
                 className="w-full px-3 py-2 bg-white border border-stone-300 rounded-lg text-xs text-stone-900 focus:outline-none focus:border-[#9A3412]"
                 required

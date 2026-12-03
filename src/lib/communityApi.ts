@@ -1,3 +1,4 @@
+import { authHeaders } from '../auth/AuthContext';
 import { Review, Restaurant } from '../types/foody';
 
 const VISITOR_ID_KEY = 'hanoi_viki_visitor_id_v1';
@@ -42,8 +43,8 @@ export async function loadCommunity() {
   );
 }
 
-export function saveReview(review: Omit<Review, 'id' | 'createdAt' | 'helpfulCount'>) {
-  return request<Review>('/api/reviews', { method: 'POST', body: JSON.stringify(review) });
+export async function saveReview(review: Omit<Review, 'id' | 'createdAt' | 'helpfulCount'>) {
+  return request<Review>('/api/reviews', { method: 'POST', headers: await authHeaders(), body: JSON.stringify(review) });
 }
 
 export function voteHelpful(reviewId: string) {
@@ -57,4 +58,8 @@ export function saveBookmark(restaurantId: string, bookmarked: boolean) {
     method: 'PUT',
     body: JSON.stringify({ visitorId: visitorId(), bookmarked }),
   });
+}
+
+export async function loadMyReviews(page = 1) {
+  return request<{ reviews: Review[]; total: number; restaurants: number; pageSize: number }>(`/api/me/reviews?page=${page}`, { headers: await authHeaders() });
 }

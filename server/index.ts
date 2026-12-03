@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { startAbsaWorker } from './absaWorker';
 import { ABSA_ASPECTS } from './absa';
+import { authConfig, requireAccount, type Account } from './auth';
 
 const { Pool } = pg;
 const app = express();
@@ -37,6 +38,32 @@ app.get('/api/health', async (_req, res) => {
   }
 });
 
+app.get('/api/auth/config', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  const config = authConfig();
+  res.json(config ? { configured: true, ...config } : { configured: false });
+});
+
+app.get('/api/me/reviews', requireAccount, async (req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (!pool) return res.status(503).json({ error: 'DATABASE_URL is not configured' });
+  const account = res.locals.account as Account;
+  const page = Number(req.query.page || 1);
+  if (!Number.isSafeInteger(page) || page < 1 || page > 100000) return res.status(400).json({ error: 'Trang không hợp lệ.' });
+  try {
+    const [reviews, stats] = await Promise.all([
+      pool.query(`SELECT id, restaurant_id AS "restaurantId", restaurant_name AS "restaurantName",
+        author_name AS "authorName", author_title AS "authorTitle", rating::float8 AS rating,
+        ratings_breakdown AS "ratingsBreakdown", absa_analysis AS "absaAnalysis", content, photos,
+        to_char(visit_date, 'YYYY-MM-DD') AS "visitDate", helpful_count AS "helpfulCount",
+        to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS "createdAt"
+        FROM reviews WHERE user_id = $1 ORDER BY created_at DESC, id DESC LIMIT 20 OFFSET $2`, [account.id, (page - 1) * 20]),
+      pool.query('SELECT count(*)::int AS total, count(DISTINCT restaurant_id)::int AS restaurants FROM reviews WHERE user_id = $1', [account.id]),
+    ]);
+    res.json({ reviews: reviews.rows, ...stats.rows[0], page, pageSize: 20 });
+  } catch { res.status(500).json({ error: 'Không tải được lịch sử review. Vui lòng thử lại.' }); }
+});
+
 app.get('/api/community', async (req, res) => {
   if (!pool) return res.status(503).json({ error: 'DATABASE_URL is not configured' });
   const visitorId = String(req.query.visitorId || '');
@@ -59,11 +86,13 @@ app.get('/api/community', async (req, res) => {
   }
 });
 
-app.post('/api/reviews', async (req, res) => {
+app.post('/api/reviews', requireAccount, async (req, res) => {
   if (!pool) return res.status(503).json({ error: 'DATABASE_URL is not configured' });
   const body = req.body;
+  const account = res.locals.account as Account;
+  const authorName = typeof account.user_metadata?.display_name === 'string' ? account.user_metadata.display_name.trim().slice(0, 100) || 'Thực khách' : 'Thực khách';
   const isText = (value: unknown, min: number, max: number) => typeof value === 'string' && value.trim().length >= min && value.length <= max;
-  if (!body || !isText(body.restaurantId, 1, 150) || !isText(body.authorName, 1, 100) ||
+  if (!body || !isText(body.restaurantId, 1, 150) ||
       !isText(body.content, 15, 5000) ||
       (body.authorTitle != null && !isText(body.authorTitle, 0, 150)) ||
       !/^\d{4}-\d{2}-\d{2}$/.test(body.visitDate || '') || !Number.isFinite(Date.parse(body.visitDate)) || new Date(body.visitDate).toISOString().slice(0,10) !== body.visitDate ||
@@ -77,15 +106,15 @@ app.post('/api/reviews', async (req, res) => {
     if (!restaurant.rowCount) return res.status(400).json({ error: 'Quán ăn không tồn tại.' });
     const result = await pool.query(
       `INSERT INTO reviews (id, restaurant_id, restaurant_name, author_name, author_title,
-        rating, ratings_breakdown, content, photos, visit_date)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)
+        rating, ratings_breakdown, content, photos, visit_date, user_id)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
        RETURNING id, restaurant_id AS "restaurantId", restaurant_name AS "restaurantName",
         author_name AS "authorName", author_title AS "authorTitle", rating::float8 AS rating,
         ratings_breakdown AS "ratingsBreakdown", absa_analysis AS "absaAnalysis", content, photos,
         to_char(visit_date, 'YYYY-MM-DD') AS "visitDate", helpful_count AS "helpfulCount",
         to_char(created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS "createdAt"`,
-      [id, body.restaurantId, restaurant.rows[0].data.name, body.authorName.trim(), body.authorTitle || null,
-        null, null, body.content.trim(), body.photos, body.visitDate],
+      [id, body.restaurantId, restaurant.rows[0].data.name, authorName, body.authorTitle || null,
+        null, null, body.content.trim(), body.photos, body.visitDate, account.id],
     );
     res.status(201).json(result.rows[0]);
     void refreshAbsa();

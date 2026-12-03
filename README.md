@@ -14,7 +14,7 @@ Nhánh `integration/demo-backend` tích hợp giao diện và luồng review d�
 
 - `restaurants`: lưu trọn dữ liệu catalog của demo trong JSONB. API trả số review thực từ DB; điểm biên tập catalog được giữ nguyên vì review mới không chấm điểm.
 - `reviews`: nội dung, ảnh, tác giả, ngày ghé quán; rating và ratings_breakdown tùy chọn để tương thích review cũ. `absa_analysis` lưu kết quả bốn khía cạnh, thời điểm phân tích và lỗi nếu có.
-- `bookmarks`: lưu theo visitor ID của từng trình duyệt. Chưa có tài khoản hoặc đồng bộ bookmark giữa thiết bị.
+- `bookmarks`: lưu theo visitor ID của từng trình duyệt. Bookmark chưa đồng bộ theo tài khoản giữa thiết bị.
 - Express gọi endpoint Gradio/Modal của demo. Worker chạy khi khởi động, khi có review mới và kiểm tra hàng chờ mỗi 15 giây. Kết quả thành công được lưu dùng chung; lỗi được thử lại sau `ABSA_INTERVAL_MINUTES` (mặc định 5 phút). Timeout mỗi khía cạnh là 60 giây.
 - Khóa advisory PostgreSQL tránh nhiều server dev cùng gọi AI. Dùng Session pooler (5432); không dùng Transaction pooler cho worker này.
 - Frontend tải lại dữ liệu mỗi 15 giây để nhận kết quả AI. Không gọi mô hình trực tiếp và không lưu reviews/ABSA trong localStorage. Dữ liệu localStorage cũ không tự nhập vào DB.
@@ -28,6 +28,17 @@ Nhánh `integration/demo-backend` tích hợp giao diện và luồng review d�
 - `node --import tsx --test server/absa.test.ts`: kiểm tra hợp đồng Gradio bằng phản hồi giả lập, không gọi AI thật.
 - `npm run build && npm start`: Express phục vụ API và giao diện đã build.
 
-API hiện phục vụ phát triển/demo: chưa có đăng nhập, kiểm duyệt hoặc giới hạn tần suất ghi. Ảnh base64 tối đa 4 ảnh, khoảng 2 MB/ảnh; nên chuyển sang object storage khi triển khai công khai.
+API hiện phục vụ phát triển/demo: đã có đăng nhập; chưa có kiểm duyệt hoặc giới hạn tần suất ghi. Ảnh base64 tối đa 4 ảnh, khoảng 2 MB/ảnh; nên chuyển sang object storage khi triển khai công khai.
 
 Endpoint Modal test cần được chủ sở hữu bật. Nếu trả 404 `invalid function call`, review vẫn được lưu; worker sẽ thử lại sau khi endpoint hoạt động.
+
+## Tài khoản và lịch sử review
+
+- Thêm `SUPABASE_URL` và `SUPABASE_PUBLISHABLE_KEY` vào `.env` (publishable key hoặc legacy anon key, không dùng secret/service_role key), sau đó khởi động lại backend.
+- Supabase Dashboard → Authentication: bật Email provider; cấu hình Site URL là `http://localhost:3000` khi dev và thêm `http://localhost:3000/login` vào Redirect URLs. Khi triển khai, dùng URL của website thật.
+- Chạy `npm run db:migrate` để thêm `reviews.user_id`, index lịch sử và bật RLS cho các bảng dữ liệu public. Express vẫn đọc/ghi qua DATABASE_URL; SDK trình duyệt chỉ dùng Supabase Auth.
+- `/register`: tạo tài khoản email/mật khẩu và tên hiển thị. Nếu project yêu cầu xác nhận email, kiểm tra hộp thư trước khi đăng nhập.
+- `/login`: đăng nhập; phiên được SDK lưu và làm mới. `/my-reviews`: lịch sử riêng theo tài khoản, phân trang 20 bài, xem nội dung, ảnh và trạng thái ABSA.
+- API xác minh access token với Supabase Auth. `POST /api/reviews` yêu cầu đăng nhập, tự gắn user_id/tên tác giả từ user đã xác minh; `GET /api/me/reviews` luôn lọc theo user_id đó. Không tin user_id/authorName do trình duyệt gửi.
+- Review cũ có user_id NULL được giữ nguyên; không nhận quyền sở hữu bằng cách trùng tên. Bookmark hiện vẫn theo trình duyệt.
+- `node --import tsx --test server/auth.test.ts`: kiểm tra thiếu token, token sai, dịch vụ auth lỗi và danh tính giả mạo.

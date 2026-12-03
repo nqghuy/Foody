@@ -1,3 +1,6 @@
+import { AuthProvider, useAuth, displayName } from './auth/AuthContext';
+import { AuthPage } from './pages/AuthPage';
+import { MyReviewsPage } from './pages/MyReviewsPage';
 import React, { useState, useEffect, useMemo } from 'react';
 import { Navbar } from './components/Navbar';
 import { HeroSection } from './components/HeroSection';
@@ -25,7 +28,16 @@ const CATEGORY_LIST: Category[] = [
   'Chè & Tráng miệng',
 ];
 
-export default function App() {
+type Page = 'catalog' | 'login' | 'register' | 'my-reviews';
+function readPage(): Page { return ({ '/login': 'login', '/register': 'register', '/my-reviews': 'my-reviews' } as Record<string, Page>)[location.pathname] || 'catalog'; }
+export default function App() { return <AuthProvider><FoodyApp /></AuthProvider>; }
+function FoodyApp() {
+  const { session, loading: authLoading, client } = useAuth();
+  const [page, setPage] = useState<Page>(readPage);
+  const [pendingReview, setPendingReview] = useState(false);
+  const navigate = (next: Page) => { history.pushState({}, '', next === 'catalog' ? '/' : `/${next}`); setPage(next); window.scrollTo(0, 0); };
+  useEffect(() => { const onPop = () => setPage(readPage()); window.addEventListener('popstate', onPop); return () => window.removeEventListener('popstate', onPop); }, []);
+
   const [restaurants, setRestaurants] = useState<Restaurant[]>(INITIAL_RESTAURANTS);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [bookmarkedIds, setBookmarkedIds] = useState<string[]>([]);
@@ -70,6 +82,19 @@ export default function App() {
   useEffect(() => {
     setSelectedRestaurantForModal(current => current ? restaurants.find(r => r.id === current.id) || current : null);
   }, [restaurants]);
+
+  useEffect(() => {
+    if (session && (page === 'login' || page === 'register')) {
+      if (pendingReview) { setPendingReview(false); setIsWriteReviewOpen(true); navigate('catalog'); }
+      else navigate('my-reviews');
+    }
+  }, [session?.user.id, page]);
+
+  async function logout() {
+    const result = await client?.auth.signOut();
+    if (result?.error) { setToast({ id: Date.now().toString(), type: 'info', message: 'Không đăng xuất được. Vui lòng thử lại.' }); return; }
+    setIsWriteReviewOpen(false); setPendingReview(false); navigate('catalog');
+  }
 
   // Filter & Search Logic
   const filteredRestaurants = useMemo(() => {
@@ -156,6 +181,7 @@ export default function App() {
   // Open Write Review Modal for specific restaurant or general
   const handleOpenWriteReview = (restaurant?: Restaurant) => {
     setTargetRestaurantForReview(restaurant || null);
+    if (!session) { setPendingReview(true); setSelectedRestaurantForModal(null); navigate('login'); return; }
     setIsWriteReviewOpen(true);
   };
 
@@ -186,11 +212,15 @@ export default function App() {
     <div className="min-h-screen bg-[#FBF9F5] text-stone-900 font-sans flex flex-col selection:bg-[#9A3412]/20 selection:text-[#9A3412]">
       {/* 1. Global Navigation Bar */}
       <Navbar
+        accountName={session ? displayName(session.user) : undefined}
+        authLoading={authLoading}
+        onAccount={() => navigate(session ? 'my-reviews' : 'login')}
+        onLogout={logout}
         bookmarkCount={bookmarkedIds.length}
         onOpenBookmarks={() => setIsBookmarksDrawerOpen(true)}
         onOpenWriteReview={() => handleOpenWriteReview()}
         activeTab={activeTab}
-        onSelectTab={setActiveTab}
+        onSelectTab={tab => { setActiveTab(tab); navigate('catalog'); }}
         onSelectCategoryNav={(cat) => {
           setActiveTab('catalog');
           setSelectedCategory(cat as Category);
@@ -199,7 +229,7 @@ export default function App() {
         }}
       />
 
-      {activeTab === 'catalog' ? (
+      {page === 'login' || page === 'register' ? <AuthPage key={page} mode={page} onNavigate={navigate} /> : page === 'my-reviews' ? <MyReviewsPage key={session?.user.id || 'guest'} onLogin={() => navigate('login')} onWrite={() => handleOpenWriteReview()} onRestaurant={id => { const restaurant = restaurants.find(r => r.id === id); if (restaurant) setSelectedRestaurantForModal(restaurant); }} /> : activeTab === 'catalog' ? (
         /* ==================== TAB 1: GIAO DIỆN CŨ (ORIGINAL CATALOG VIEW) ==================== */
         <>
           {/* 2. Hero Editorial Section with Integrated Search */}
@@ -507,6 +537,7 @@ export default function App() {
         <WriteReviewModal
           restaurants={restaurants}
           preselectedRestaurant={targetRestaurantForReview}
+        accountName={displayName(session?.user)}
           onClose={() => setIsWriteReviewOpen(false)}
           onSubmitReview={handleAddReview}
         />
